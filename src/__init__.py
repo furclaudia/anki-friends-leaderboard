@@ -459,6 +459,7 @@ JS = """
 
   function drawChart(players) {
     chart.textContent = "";
+    chart.onmouseleave = null;
     var W = 364, H = 160, L = 4, R = 300, T = 14, B = 136;
     var live = players.filter(function (p) { return p.stats; });
     var n = live.length ? live[0].stats.periods[per].n : 1;
@@ -512,9 +513,10 @@ JS = """
       stroke: "rgba(0,0,0,.18)", "stroke-width": 1}));
     var pd0 = live.length ? live[0].stats.periods[per] : null;
     if (pd0) {
-      chart.appendChild(sv("text", {x: L, y: B + 16, "font-size": 10, fill: "#9a9a9a"}, pd0.from));
+      chart.appendChild(sv("text", {x: L, y: B + 16, "font-size": 10, fill: "#9a9a9a",
+        "class": "flb-fade flb-axis"}, pd0.from));
       chart.appendChild(sv("text", {x: R, y: B + 16, "font-size": 10, fill: "#9a9a9a",
-        "text-anchor": "end"}, pd0.to));
+        "text-anchor": "end", "class": "flb-fade flb-axis"}, pd0.to));
     }
 
     // end labels, nudged apart so they don't overlap
@@ -537,10 +539,74 @@ JS = """
     }
     ends.forEach(function (e) {
       chart.appendChild(sv("text", {x: e.x + 7, y: e.y + 4, "font-size": 13,
-        "font-weight": 600, fill: "#222"}, fmt(st, e.v)));
+        "font-weight": 600, fill: "#222", "class": "flb-fade"}, fmt(st, e.v)));
       chart.appendChild(sv("text", {x: e.x + 7, y: e.y + 16, "font-size": 10,
-        fill: "#9a9a9a"}, e.p.name));
+        fill: "#9a9a9a", "class": "flb-fade"}, e.p.name));
     });
+
+    if (isKnown && pd0) addHover(live, series, n, X, Y, pd0, T, B);
+  }
+
+  // Total cards: hover the graph to see everyone's total on that date.
+  // A hairline, a dot on each line, the date on the axis and each total beside
+  // its dot; the end labels fade while you hover.
+  function addHover(live, series, n, X, Y, pd, T, B) {
+    var step = Math.round(pd.size / 86400) || 1;
+    var startMs = Date.parse(pd.start);
+    function dateAt(i) {
+      var days = i === 0 ? 0 : i * step - 1;   // point i is the end of bucket i-1
+      var d = new Date(startMs + days * 864e5);
+      return d.getUTCDate() + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul",
+        "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()];
+    }
+    var hov = sv("g", {style: "display:none; pointer-events:none"});
+    chart.appendChild(hov);
+    function show(i) {
+      hov.textContent = "";
+      var x = X(i);
+      hov.appendChild(sv("line", {x1: x, y1: T - 4, x2: x, y2: B, stroke: "rgba(0,0,0,.18)",
+        "stroke-width": 1}));
+      var tags = [];
+      live.forEach(function (p, idx) {
+        var pt = series[idx].filter(function (d) { return d.x === i; })[0];
+        if (!pt) return;
+        var y = Y(pt.v);
+        hov.appendChild(sv("circle", {cx: x, cy: y, r: 2.6, fill: look(p).color}));
+        tags.push({y: y, v: pt.v, you: p.you});
+      });
+      tags.sort(function (a, b) { return a.y - b.y; });
+      for (var k = 1; k < tags.length; k++) {
+        if (tags[k].y - tags[k - 1].y < 12) tags[k].y = tags[k - 1].y + 12;
+      }
+      var right = x < (X(n) + X(0)) / 2;   // labels on whichever side has room
+      tags.forEach(function (t) {
+        hov.appendChild(sv("text", {x: x + (right ? 6 : -6), y: t.y + 3.5, "font-size": 10,
+          "font-weight": t.you ? 600 : 400, fill: t.you ? "#222" : "#777",
+          "text-anchor": right ? "start" : "end", stroke: "#eef0f0", "stroke-width": 3,
+          "paint-order": "stroke", "stroke-linejoin": "round"}, Math.round(t.v).toLocaleString()));
+      });
+      hov.appendChild(sv("text", {x: x, y: B + 16, "font-size": 10, fill: "#222",
+        "text-anchor": i === 0 ? "start" : i === n ? "end" : "middle"}, dateAt(i)));
+      hov.style.display = "";
+      fade(true);
+    }
+    function fade(on) {
+      chart.querySelectorAll(".flb-fade").forEach(function (e) {
+        var axis = e.getAttribute("class").indexOf("flb-axis") >= 0;
+        e.style.transition = "opacity .12s"; e.style.opacity = on ? (axis ? "0" : ".15") : "";
+      });
+    }
+    // one invisible strip per point, so no mouse maths is needed
+    var w = (X(n) - X(0)) / Math.max(n, 1);
+    for (var i = 0; i <= n; i++) {
+      (function (i) {
+        var strip = sv("rect", {x: X(i) - w / 2, y: 0, width: w, height: B + 20,
+          fill: "transparent"});
+        strip.addEventListener("mouseenter", function () { show(i); });
+        chart.appendChild(strip);
+      })(i);
+    }
+    chart.onmouseleave = function () { hov.style.display = "none"; fade(false); };
   }
 
   function render() {
