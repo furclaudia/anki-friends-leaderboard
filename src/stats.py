@@ -41,11 +41,25 @@ def _periods(day_start, now, year_start):
     return out
 
 
+def _all_time(db, day_start):
+    """From the Anki day of your first ever review up to today."""
+    first = db.scalar("select min(id) from revlog where ease > 0")
+    first_s = first / 1000 if first else day_start
+    elapsed = max(0, int(-(-(day_start - first_s) // DAY)))  # days back, rounded up
+    size, step = (DAY, 1) if elapsed < 120 else (7 * DAY, 7)
+    so_far = elapsed // step + 1
+    start = day_start - (so_far - 1) * size if step == 1 else day_start + DAY - so_far * size
+    lt = time.localtime(max(start, first_s))
+    label = "%d %s" % (lt.tm_mday, time.strftime("%b", lt))
+    return ("all", start, size, so_far, so_far, "Since " + time.strftime("%B", lt), label, "today")
+
+
 def compute_stats(db, day_cutoff, now=None, year_start=YEAR_START):
     """day_cutoff: unix seconds when the current Anki day ends."""
     now = now or time.time()
     day_start = day_cutoff - DAY
     periods_def = _periods(day_start, now, year_start)
+    periods_def.append(_all_time(db, day_start))
     earliest = min(p[1] for p in periods_def)
 
     # first-ever answer of every card first studied in the window

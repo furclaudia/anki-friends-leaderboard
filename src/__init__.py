@@ -240,6 +240,28 @@ JS = """
   // week gets zeros for the days since, and one who last synced in an older
   // week/month gets an empty period instead of last week's numbers.
   var mine = data.filter(function (p) { return p.you; })[0];
+  // All time starts on each person's first review, so line a friend's buckets up
+  // with yours by date. Anything they learned before your start counts as
+  // already known at your start.
+  function alignAllTime(m, f, known) {
+    var len = m.n, keys = ["learned", "reviews", "seconds", "new", "rev", "passed"];
+    var out = {n: m.n, title: m.title, from: m.from, to: m.to, start: m.start, size: m.size,
+      known_start: known == null ? null : known};
+    keys.forEach(function (key) { out[key] = []; for (var i = 0; i < len; i++) out[key].push(0); });
+    if (f && f.start && f.size) {
+      var step = Math.round(m.size / 86400) || 1, fstep = Math.round(f.size / 86400) || 1;
+      var shift = dayGap(m.start, f.start);   // days from your start to theirs
+      if (f.known_start != null) out.known_start = f.known_start;
+      keys.forEach(function (key) {
+        (f[key] || []).forEach(function (v, j) {
+          var b = Math.floor((shift + j * fstep) / step);
+          if (b >= 0 && b < len) out[key][b] += v;
+          else if (b < 0 && key === "learned" && out.known_start != null) out.known_start += v;
+        });
+      });
+    }
+    return out;
+  }
   function dayGap(a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 864e5); }
   data.forEach(function (p) {
     if (p.you || !p.stats || !mine || !mine.stats) return;
@@ -250,6 +272,7 @@ JS = """
     p.stats.periods = {};
     Object.keys(mine.stats.periods).forEach(function (k) {
       var m = mine.stats.periods[k], f = theirs[k];
+      if (k === "all") { p.stats.periods[k] = alignAllTime(m, f, p.stats.known); return; }
       var src = f && f.start === m.start ? f : {};
       var len = m.reviews.length;
       function fit(arr) {
@@ -281,7 +304,7 @@ JS = """
   } catch (e) {}
   if (!periods.some(function (p) { return p.k === per; })) per = "week";
   if (!stats.some(function (x) { return x.k === st; })) st = "known";
-  // Total cards is only shown over the year; the other tabs keep your choice.
+  // Total cards is only shown over all time; the other tabs keep your choice.
   var userPer = per;
 
   var panel = document.getElementById("flb");
@@ -521,8 +544,8 @@ JS = """
   }
 
   function render() {
-    per = st === "known" ? "year" : userPer;
-    tabsInto(perTabs, st === "known" ? periods.filter(function (x) { return x.k === "year"; }) : periods,
+    per = st === "known" ? "all" : userPer;
+    tabsInto(perTabs, st === "known" ? [{k: "all", label: "All time"}] : periods,
       per, function (k) { userPer = k; });
     tabsInto(statTabs, stats, st, function (k) { st = k; });
 
