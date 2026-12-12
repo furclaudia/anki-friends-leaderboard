@@ -271,8 +271,8 @@ JS = """
     {k: "month", label: "Month"}, {k: "year", label: "Year"}
   ];
   var stats = [
-    {k: "new", label: "New"}, {k: "known", label: "Total cards"}, {k: "time", label: "Time"},
-    {k: "retention", label: "Retention"}
+    {k: "new", label: "New"}, {k: "time", label: "Time"},
+    {k: "retention", label: "Retention"}, {k: "known", label: "Total cards"}
   ];
   var per = "week", st = "new";
   try {
@@ -281,6 +281,8 @@ JS = """
   } catch (e) {}
   if (!periods.some(function (p) { return p.k === per; })) per = "week";
   if (!stats.some(function (x) { return x.k === st; })) st = "known";
+  // Total cards is only shown over the year; the other tabs keep your choice.
+  var userPer = per;
 
   var panel = document.getElementById("flb");
   var btn = document.getElementById("flb-btn");
@@ -322,7 +324,7 @@ JS = """
   }
 
   function save() {
-    try { localStorage.setItem("flb-per", per); localStorage.setItem("flb-stat", st); } catch (e) {}
+    try { localStorage.setItem("flb-per", userPer); localStorage.setItem("flb-stat", st); } catch (e) {}
   }
 
   // per-bucket values for a player/period/stat (time in minutes)
@@ -519,7 +521,9 @@ JS = """
   }
 
   function render() {
-    tabsInto(perTabs, periods, per, function (k) { per = k; });
+    per = st === "known" ? "year" : userPer;
+    tabsInto(perTabs, st === "known" ? periods.filter(function (x) { return x.k === "year"; }) : periods,
+      per, function (k) { userPer = k; });
     tabsInto(statTabs, stats, st, function (k) { st = k; });
 
     var players = data.slice().sort(function (a, b) {
