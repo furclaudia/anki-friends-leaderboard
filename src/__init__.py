@@ -371,6 +371,34 @@ JS = """
     });
   }
 
+  // Smooth curve through the points (monotone cubic, like d3's curveMonotoneX):
+  // it never overshoots, so a running total never looks like it dips.
+  function smoothPath(pts) {
+    var n = pts.length;
+    if (!n) return "";
+    if (n < 3) return pts.map(function (q, i) { return (i ? "L" : "M") + q[0] + "," + q[1]; }).join(" ");
+    var h = [], d = [], m = [], i;
+    for (i = 0; i < n - 1; i++) {
+      h.push(pts[i + 1][0] - pts[i][0]);
+      d.push(h[i] ? (pts[i + 1][1] - pts[i][1]) / h[i] : 0);
+    }
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+    for (i = 1; i < n - 1; i++) {
+      if (d[i - 1] * d[i] <= 0) { m[i] = 0; continue; }
+      var pp = (d[i - 1] * h[i] + d[i] * h[i - 1]) / (h[i - 1] + h[i]);
+      m[i] = (d[i] > 0 ? 1 : -1) * Math.min(Math.abs(d[i - 1]), Math.abs(d[i]), 0.5 * Math.abs(pp)) * 2;
+    }
+    var out = "M" + pts[0][0] + "," + pts[0][1];
+    for (i = 0; i < n - 1; i++) {
+      var t = h[i] / 3;
+      out += " C" + (pts[i][0] + t) + "," + (pts[i][1] + m[i] * t) + " " +
+        (pts[i + 1][0] - t) + "," + (pts[i + 1][1] - m[i + 1] * t) + " " +
+        pts[i + 1][0] + "," + pts[i + 1][1];
+    }
+    return out;
+  }
+
   function drawChart(players) {
     chart.textContent = "";
     var W = 364, H = 160, L = 4, R = 300, T = 14, B = 136;
@@ -423,9 +451,8 @@ JS = """
     live.forEach(function (p, idx) {
       var s = series[idx];
       if (!s.length) return;
-      var pts = s.map(function (d, i) { return (i ? "L" : "M") + X(d.x) + "," + Y(d.v); });
       var you = p.you;
-      chart.appendChild(sv("path", {d: pts.join(" "), fill: "none",
+      chart.appendChild(sv("path", {d: smoothPath(s.map(function (d) { return [X(d.x), Y(d.v)]; })), fill: "none",
         stroke: look(p).color, "stroke-width": look(p).width,
         "stroke-dasharray": look(p).dash, "stroke-linejoin": "round", "stroke-linecap": "round"}));
       var last = s[s.length - 1];
