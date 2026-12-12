@@ -87,10 +87,27 @@ def compute_stats(db, day_cutoff, now=None, year_start=YEAR_START):
             "rev": rev, "passed": passed,
             "title": title, "from": first_label, "to": last_label,
             "start": time.strftime("%Y-%m-%d", time.localtime(start)),
+            "size": size,
         }
 
+    # Review-card answers per day, from 6 days before the earliest period up to
+    # today, so a rolling 7-day retention can be worked out for every point.
+    dstart = earliest - 6 * DAY
+    ndays = int((day_start - dstart) // DAY) + 1
+    drev, dpass = [0] * ndays, [0] * ndays
+    for b, cnt, ok in db.all(
+        "select (id / 1000 - ?) / ?, count(), sum(ease > 1) "
+        "from revlog where ease > 0 and type = 1 and id >= ? group by 1",
+        dstart, DAY, dstart * 1000,
+    ):
+        if 0 <= b < ndays:
+            drev[b] = cnt
+            dpass[b] = ok or 0
+
     return {"streak": _streak(db, day_cutoff), "periods": periods,
-            "day": time.strftime("%Y-%m-%d", time.localtime(day_start))}
+            "day": time.strftime("%Y-%m-%d", time.localtime(day_start)),
+            "daily": {"start": time.strftime("%Y-%m-%d", time.localtime(dstart)),
+                      "rev": drev, "passed": dpass}}
 
 
 def _streak(db, day_cutoff):

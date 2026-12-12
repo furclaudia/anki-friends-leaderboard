@@ -259,7 +259,7 @@ JS = """
       }
       p.stats.periods[k] = {reviews: fit(src.reviews), seconds: fit(src.seconds),
         "new": fit(src["new"]), rev: fit(src.rev), passed: fit(src.passed),
-        n: m.n, title: m.title, from: m.from, to: m.to, start: m.start};
+        n: m.n, title: m.title, from: m.from, to: m.to, start: m.start, size: m.size};
     });
   });
   var periods = [
@@ -333,15 +333,36 @@ JS = """
   }
   function total(p, key) {
     if (key === "retention") {
-      var s = retention(p);
-      return s.length ? s[s.length - 1].v : null;
+      // the big number is the last 7 days, so it's blank if that's too few reviews
+      var s = retention(p), last = s[s.length - 1];
+      if (!last) return null;
+      if (p.stats.daily && last.i !== p.stats.periods[per].n - 1) return null;
+      return last.v;
     }
     return buckets(p, key).reduce(function (a, b) { return a + b; }, 0);
   }
-  // Retention as a running average from the start of the period: pass rate on
-  // review cards up to each point. One bad day only nudges it, so the line stays
-  // smooth. It starts once there are enough reviews for the % to mean something.
+  // Retention: rolling 7 days. Each point is the pass rate on review cards over
+  // the 7 days up to that point, so it shows how you're doing now rather than
+  // being dragged down by earlier weeks. A point needs 10+ reviews to show.
+  var ROLL = 7, MIN_REVIEWS = 10;
+  function isoDays(iso) { return Math.round(Date.parse(iso) / 864e5); }
   function retention(p) {
+    var pd = p.stats.periods[per], daily = p.stats.daily;
+    if (!daily || !pd.size || !pd.start) return runningRetention(p);
+    var base = isoDays(daily.start), first = isoDays(pd.start);
+    var step = Math.round(pd.size / 86400), out = [];
+    for (var i = 0; i < pd.n; i++) {
+      var end = first + (i + 1) * step - 1 - base;   // index of the bucket's last day
+      var r = 0, g = 0;
+      for (var k = end - ROLL + 1; k <= end; k++) {
+        if (k >= 0 && k < daily.rev.length) { r += daily.rev[k]; g += daily.passed[k] || 0; }
+      }
+      if (r >= MIN_REVIEWS) out.push({i: i, v: 100 * g / r});
+    }
+    return out;
+  }
+  // Older versions only sent per-period totals: running average from the start.
+  function runningRetention(p) {
     var pd = p.stats.periods[per];
     var rev = pd.rev || [], ok = pd.passed || [];
     var all = rev.reduce(function (a, b) { return a + b; }, 0);
