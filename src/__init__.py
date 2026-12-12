@@ -267,7 +267,7 @@ JS = """
     {k: "month", label: "Month"}, {k: "year", label: "Year"}
   ];
   var stats = [
-    {k: "new", label: "New"}, {k: "time", label: "Time"}, {k: "reviews", label: "Reviews"},
+    {k: "new", label: "New"}, {k: "reviews", label: "Total cards"}, {k: "time", label: "Time"},
     {k: "retention", label: "Retention"}
   ];
   var per = "week", st = "new";
