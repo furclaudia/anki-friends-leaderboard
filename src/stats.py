@@ -54,6 +54,15 @@ def compute_stats(db, day_cutoff, now=None, year_start=YEAR_START):
         earliest * 1000,
     )
 
+    # cards you know: every card that has been studied and not reset to new.
+    # `learned` spreads the ones first studied in the window over its buckets.
+    known_now = db.scalar("select count() from cards where type != 0") or 0
+    known_firsts = db.list(
+        "select min(r.id) from revlog r join cards c on c.id = r.cid "
+        "where r.ease > 0 and c.type != 0 group by r.cid having min(r.id) >= ?",
+        earliest * 1000,
+    )
+
     periods = {}
     for name, start, size, n, so_far, title, first_label, last_label in periods_def:
         reviews = [0] * so_far
@@ -82,7 +91,16 @@ def compute_stats(db, day_cutoff, now=None, year_start=YEAR_START):
             b = int((first / 1000 - start) // size)
             if 0 <= b < so_far:
                 new[b] += 1
+        learned = [0] * so_far
+        later = 0
+        for first in known_firsts:
+            if first >= start * 1000:
+                later += 1
+                b = int((first / 1000 - start) // size)
+                if 0 <= b < so_far:
+                    learned[b] += 1
         periods[name] = {
+            "learned": learned, "known_start": max(0, known_now - later),
             "reviews": reviews, "seconds": seconds, "new": new, "n": n,
             "rev": rev, "passed": passed,
             "title": title, "from": first_label, "to": last_label,
@@ -106,6 +124,7 @@ def compute_stats(db, day_cutoff, now=None, year_start=YEAR_START):
 
     return {"streak": _streak(db, day_cutoff), "periods": periods,
             "day": time.strftime("%Y-%m-%d", time.localtime(day_start)),
+            "known": known_now,
             "daily": {"start": time.strftime("%Y-%m-%d", time.localtime(dstart)),
                       "rev": drev, "passed": dpass}}
 

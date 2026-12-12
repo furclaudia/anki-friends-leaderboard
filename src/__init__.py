@@ -257,8 +257,12 @@ JS = """
         for (var i = 0; i < len; i++) out.push((arr && arr[i]) || 0);
         return out;
       }
+      // known cards at the period's start: theirs if it's the same period,
+      // otherwise whatever they knew when they last synced
+      var ks = src === f ? f.known_start : p.stats.known;
       p.stats.periods[k] = {reviews: fit(src.reviews), seconds: fit(src.seconds),
         "new": fit(src["new"]), rev: fit(src.rev), passed: fit(src.passed),
+        learned: fit(src.learned), known_start: ks == null ? null : ks,
         n: m.n, title: m.title, from: m.from, to: m.to, start: m.start, size: m.size};
     });
   });
@@ -267,7 +271,7 @@ JS = """
     {k: "month", label: "Month"}, {k: "year", label: "Year"}
   ];
   var stats = [
-    {k: "new", label: "New"}, {k: "reviews", label: "Total cards"}, {k: "time", label: "Time"},
+    {k: "new", label: "New"}, {k: "known", label: "Total cards"}, {k: "time", label: "Time"},
     {k: "retention", label: "Retention"}
   ];
   var per = "week", st = "new";
@@ -276,6 +280,7 @@ JS = """
     st = localStorage.getItem("flb-stat") || st;
   } catch (e) {}
   if (!periods.some(function (p) { return p.k === per; })) per = "week";
+  if (!stats.some(function (x) { return x.k === st; })) st = "known";
 
   var panel = document.getElementById("flb");
   var btn = document.getElementById("flb-btn");
@@ -324,6 +329,7 @@ JS = """
   function buckets(p, key) {
     var pd = p.stats.periods[per];
     if (key === "time") return pd.seconds.map(function (s) { return s / 60; });
+    if (key === "known") return pd.learned || [];
     return pd[key];
   }
   function cumulative(arr) {
@@ -339,7 +345,12 @@ JS = """
       if (p.stats.daily && last.i !== p.stats.periods[per].n - 1) return null;
       return last.v;
     }
-    return buckets(p, key).reduce(function (a, b) { return a + b; }, 0);
+    var sum = buckets(p, key).reduce(function (a, b) { return a + b; }, 0);
+    if (key === "known") {
+      var ks = p.stats.periods[per].known_start;
+      return ks == null ? null : ks + sum;
+    }
+    return sum;
   }
   // Retention: rolling 7 days. Each point is the pass rate on review cards over
   // the 7 days up to that point, so it shows how you're doing now rather than
@@ -374,14 +385,15 @@ JS = """
     return out;
   }
   function fmt(key, v) {
-    if (key === "retention") return v == null ? "–" : v.toFixed(1) + "%";
+    if (v == null) return "–";
+    if (key === "retention") return v.toFixed(1) + "%";
     if (key === "time") {
       var m = Math.round(v);
       return m >= 60 ? Math.floor(m / 60) + "h " + ("0" + (m % 60)).slice(-2) + "m" : m + "m";
     }
     return Math.round(v).toLocaleString();
   }
-  var units = {reviews: "cards", time: "", new: "new", retention: ""};
+  var units = {known: "cards", time: "", new: "new", retention: ""};
 
   function tabsInto(box, items, cur, set) {
     box.textContent = "";
@@ -425,12 +437,17 @@ JS = """
     var W = 364, H = 160, L = 4, R = 300, T = 14, B = 136;
     var live = players.filter(function (p) { return p.stats; });
     var n = live.length ? live[0].stats.periods[per].n : 1;
-    var isRet = st === "retention";
+    var isRet = st === "retention", isKnown = st === "known";
     // each series is a list of {x: bucket position, v: value}
     var series = live.map(function (p) {
       if (isRet) return retention(p).map(function (d) { return {x: d.i + 1, v: d.v}; });
+      var start = 0;
+      if (isKnown) {
+        start = p.stats.periods[per].known_start;
+        if (start == null) return [];
+      }
       var c = cumulative(buckets(p, st));
-      return [{x: 0, v: 0}].concat(c.map(function (v, i) { return {x: i + 1, v: v}; }));
+      return [{x: 0, v: start}].concat(c.map(function (v, i) { return {x: i + 1, v: start + v}; }));
     });
     var lo = 0, max = 0;
     if (isRet) {
@@ -443,16 +460,24 @@ JS = """
         if (max > 100) { lo -= max - 100; max = 100; }
         if (lo < 0) lo = 0;
       } else { lo = 0; max = 100; }
+    } else if (isKnown) {  // zoom in on the range people are actually in
+      var kv = [];
+      series.forEach(function (s) { s.forEach(function (d) { kv.push(d.v); }); });
+      if (kv.length) {
+        var mn = Math.min.apply(null, kv), mx = Math.max.apply(null, kv);
+        var pad = Math.max(5, (mx - mn) * 0.1);
+        lo = Math.max(0, Math.floor(mn - pad)); max = Math.ceil(mx + pad);
+      } else { lo = 0; max = 1; }
     } else {
       series.forEach(function (s) { if (s.length && s[s.length - 1].v > max) max = s[s.length - 1].v; });
       if (!max) max = 1;
     }
     function X(i) { return L + (R - L) * i / n; }
     function Y(v) { return B - (B - T) * (v - lo) / (max - lo); }
-    if (isRet) {  // faint scale so small changes read correctly
+    if (isRet || isKnown) {  // faint scale so small changes read correctly
       [lo, max].forEach(function (v) {
         chart.appendChild(sv("text", {x: L, y: Y(v) + (v === lo ? -3 : 9), "font-size": 9,
-          fill: "#b0b0b0"}, Math.round(v) + "%"));
+          fill: "#b0b0b0"}, Math.round(v).toLocaleString() + (isRet ? "%" : "")));
       });
       chart.appendChild(sv("line", {x1: L, y1: Y(max) + .5, x2: R, y2: Y(max) + .5,
         stroke: "rgba(0,0,0,.06)", "stroke-width": 1, "stroke-dasharray": "2 3"}));
@@ -534,8 +559,9 @@ JS = """
           return fmt(s.k, total(p, s.k)) + (u ? " " + u : "");
         });
         who.appendChild(el("div", "flb-more", others.join("  ·  ")));
-        val.textContent = fmt(st, total(p, st));
-        if (units[st]) val.appendChild(el("small", "", units[st]));
+        var tv = total(p, st);
+        val.textContent = fmt(st, tv);
+        if (units[st] && tv != null) val.appendChild(el("small", "", units[st]));
       } else {
         who.appendChild(el("div", "flb-more", "not connected yet"));
       }
