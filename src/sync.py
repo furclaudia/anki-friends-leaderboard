@@ -17,7 +17,7 @@ import time
 import urllib.parse
 import urllib.request
 
-VERSION = 9
+VERSION = 10
 
 DB_URL = "https://anki-friends-leaderboard-default-rtdb.europe-west1.firebasedatabase.app"
 DEFAULT_MEMBERS = ["Zak", "Kukla", "Jake"]

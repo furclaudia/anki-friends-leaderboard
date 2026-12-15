@@ -612,7 +612,7 @@ JS = """
   function render() {
     per = st === "known" ? "all" : userPer;
     tabsInto(perTabs, st === "known" ? [{k: "all", label: "All time"}] : periods,
-      per, function (k) { userPer = k; });
+      per, function (k) { if (k !== "all") userPer = k; });
     tabsInto(statTabs, stats, st, function (k) { st = k; });
 
     var players = data.slice().sort(function (a, b) {
